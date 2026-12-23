@@ -784,31 +784,28 @@ a{color:#68bdff}
       const ext=(file.name.split('.').pop()||'').toLowerCase();
       if(ext==='csv')return rowsToProducts(parseCSV(await file.text()));
       if(!window.XLSX)throw new Error('Pembaca Excel belum dimuat. Periksa internet, muat ulang halaman, lalu coba lagi.');
-      const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});
-      if(!book.SheetNames?.length)throw new Error('Workbook tidak memiliki sheet.');
-      // Workbook VELTRIX dapat diawali sheet panduan atau sheet formula kosong.
-      // Prioritaskan UPDATE, lalu cari header yang cocok pada semua sheet.
-      const preferred=['UPDATE','SHEET2','DATA','MASTER_AWAL','SHEET1'];
-      const ordered=[...book.SheetNames].sort((a,b)=>{
-        const rank=n=>{const i=preferred.indexOf(String(n).trim().toUpperCase());return i<0?preferred.length:i;};
-        return rank(a)-rank(b);
+      const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false,cellFormula:true});
+      const sheetName=book.SheetNames.find(n=>String(n).trim().toUpperCase()==='SHEET1');
+      if(!sheetName)throw new Error('Sheet1 tidak ditemukan. VELTRIX hanya menggunakan Sheet1 sebagai sumber data tampilan.');
+      const sheet=book.Sheets[sheetName];
+      const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''});
+      if(!matrix.length)throw new Error('Sheet1 kosong.');
+      const headerRow=matrix.findIndex(row=>{
+        const names=(row||[]).map(clean).map(norm);
+        return EXPECTED.every(h=>names.includes(norm(h)));
       });
-      const checked=[];
-      for(const name of ordered){
-        const sheet=book.Sheets[name];if(!sheet)continue;
-        const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''});
-        checked.push(name);
-        for(let row=0;row<Math.min(matrix.length,30);row++){
-          const headers=(matrix[row]||[]).map(clean),map={};
-          headers.forEach((h,i)=>map[norm(h)]=i);
-          if(!EXPECTED.every(h=>map[norm(h)]!==undefined))continue;
-          const candidateRows=matrix.slice(row+1);
-          const hasData=candidateRows.some(line=>EXPECTED.some(h=>clean(line?.[map[norm(h)]])!==''));
-          if(!hasData)continue;
-          return rowsToProducts(matrix.slice(row));
-        }
+      if(headerRow<0)throw new Error('Header wajib tidak ditemukan di Sheet1. Pastikan Sheet1 memiliki kolom UPC, Article, Article Description, Stock, dan Special Stock.');
+      const dataMatrix=matrix.slice(headerRow);
+      const hasValues=dataMatrix.slice(1).some(row=>EXPECTED.some(h=>{
+        const col=dataMatrix[0].findIndex(v=>norm(clean(v))===norm(h));
+        return col>=0&&clean(row?.[col])!=='';
+      }));
+      if(!hasValues){
+        const formulaCells=Object.values(sheet).some(cell=>cell&&typeof cell==='object'&&cell.f);
+        if(formulaCells)throw new Error('Sheet1 berisi formula, tetapi file XLSX tidak menyimpan hasil perhitungan formula. Buka file di Google Sheets/Excel, tunggu formula selesai dihitung, lalu unduh/simpan ulang sebagai .xlsx. Admin tetap hanya membaca hasil Sheet1.');
+        throw new Error('Header Sheet1 ditemukan, tetapi hasil data Sheet1 masih kosong. Periksa formula yang mengambil data dari sheet lain.');
       }
-      throw new Error('Tidak menemukan sheet dengan lima kolom wajib dan data terisi. Sheet diperiksa: '+checked.join(', ')+'. Pastikan data berada di bawah header UPC, Article, Article Description, Stock, Special Stock.');
+      return rowsToProducts(dataMatrix);
     }
     function setProgress(done,total){$('uploadProgress').hidden=false;$('uploadProgressBar').style.width=(total?Math.round(done/total*100):0)+'%';}
     const BACKUP_PREFIX='BACKUP - ';
@@ -1160,26 +1157,22 @@ a{color:#68bdff}
           });
           if(!bookResponse.ok){const detail=await bookResponse.text();throw new Error('Gagal membuka Google Sheets ('+bookResponse.status+'). Pastikan Google Sheets API aktif dan izin akun diberikan. '+detail.slice(0,180));}
           const book=await bookResponse.json();
-          if(!book.sheets?.length)throw new Error('Tab pada Google Sheets tidak ditemukan.');
-          let matched=null,tabNames=[];
-          for(const tab of book.sheets){
-            const sheetTitle=tab.properties?.title;if(!sheetTitle)continue;tabNames.push(sheetTitle);
-            const range="'"+sheetTitle.replace(/'/g,"''")+"'!A:Z";
-            const valuesResponse=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(fileId)+'/values/'+encodeURIComponent(range)+'?valueRenderOption=FORMATTED_VALUE',{
-              headers:{Authorization:'Bearer '+token}
-            });
-            if(!valuesResponse.ok)continue;
-            const values=await valuesResponse.json(),matrix=values.values||[];
-            for(let row=0;row<Math.min(matrix.length,30);row++){
-              const headerMap={};(matrix[row]||[]).forEach((h,i)=>headerMap[norm(h)]=i);
-              if(EXPECTED.every(h=>headerMap[norm(h)]!==undefined)){
-                matched=matrix.slice(row);break;
-              }
-            }
-            if(matched)break;
-          }
-          if(!matched)throw new Error('Header tidak ditemukan pada 30 baris pertama tab Google Sheets mana pun. Pastikan ada kolom UPC, Article, Article Description, Stock, Special Stock. Tab yang diperiksa: '+tabNames.join(', ')+'.');
-          parsed=rowsToProducts(matched);
+          const sheet1=book.sheets.find(tab=>String(tab.properties?.title||'').trim().toUpperCase()==='SHEET1');
+          if(!sheet1)throw new Error('Sheet1 tidak ditemukan pada Google Sheets. VELTRIX hanya menggunakan Sheet1 sebagai sumber data tampilan.');
+          const range="'"+String(sheet1.properties.title).replace(/'/g,"''")+"'!A:Z";
+          const valuesResponse=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(fileId)+'/values/'+encodeURIComponent(range)+'?valueRenderOption=FORMATTED_VALUE',{
+            headers:{Authorization:'Bearer '+token}
+          });
+          if(!valuesResponse.ok){const detail=await valuesResponse.text();throw new Error('Tidak dapat membaca hasil formula Sheet1 ('+valuesResponse.status+'). '+detail.slice(0,180));}
+          const values=await valuesResponse.json(),matrix=values.values||[];
+          if(!matrix.length)throw new Error('Sheet1 tidak memiliki data.');
+          const headerRow=matrix.findIndex(row=>{
+            const names=(row||[]).map(norm);
+            return EXPECTED.every(h=>names.includes(norm(h)));
+          });
+          if(headerRow<0)throw new Error('Header wajib tidak ditemukan di Sheet1. Periksa lima kolom wajib.');
+          parsed=rowsToProducts(matrix.slice(headerRow));
+          
         }else if(/\.xlsx?$/.test((meta.name||'').toLowerCase())){
           showStatus($('googleDriveStatus'),'info','Mengunduh Excel “'+meta.name+'”…');
           const fileResponse=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(fileId)+'?alt=media',{headers:{Authorization:'Bearer '+token}});
