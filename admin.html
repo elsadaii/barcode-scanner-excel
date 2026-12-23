@@ -1177,7 +1177,6 @@ a{color:#68bdff}
       if(!clientId||!fileId)throw new Error('Pengaturan Google Drive belum lengkap. Isi Client ID dan file Excel terlebih dahulu.');
       localStorage.setItem(GOOGLE_CLIENT_KEY,clientId);localStorage.setItem(GOOGLE_FILE_KEY,fileId);
       const token=await requestGoogleDriveToken(clientId);
-      const token=await requestGoogleDriveToken(clientId);
       const metaResponse=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(fileId)+'?fields=mimeType',{headers:{Authorization:'Bearer '+token}});
       if(!metaResponse.ok)throw new Error('Tidak dapat memeriksa file sumber Google ('+metaResponse.status+').');
       const meta=await metaResponse.json();
