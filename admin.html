@@ -1073,16 +1073,26 @@ a{color:#68bdff}
           });
           if(!bookResponse.ok){const detail=await bookResponse.text();throw new Error('Gagal membuka Google Sheets ('+bookResponse.status+'). Pastikan Google Sheets API aktif dan izin akun diberikan. '+detail.slice(0,180));}
           const book=await bookResponse.json();
-          const sheetTitle=book.sheets?.[0]?.properties?.title;
-          if(!sheetTitle)throw new Error('Tab pertama Google Sheets tidak ditemukan.');
-          const range="'"+sheetTitle.replace(/'/g,"''")+"'!A:Z";
-          const valuesResponse=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(fileId)+'/values/'+encodeURIComponent(range)+'?valueRenderOption=FORMATTED_VALUE',{
-            headers:{Authorization:'Bearer '+token}
-          });
-          if(!valuesResponse.ok){const detail=await valuesResponse.text();throw new Error('Gagal membaca isi Google Sheets ('+valuesResponse.status+'). '+detail.slice(0,180));}
-          const values=await valuesResponse.json();
-          if(!values.values?.length)throw new Error('Google Sheets kosong.');
-          parsed=rowsToProducts(values.values);
+          if(!book.sheets?.length)throw new Error('Tab pada Google Sheets tidak ditemukan.');
+          let matched=null,tabNames=[];
+          for(const tab of book.sheets){
+            const sheetTitle=tab.properties?.title;if(!sheetTitle)continue;tabNames.push(sheetTitle);
+            const range="'"+sheetTitle.replace(/'/g,"''")+"'!A:Z";
+            const valuesResponse=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(fileId)+'/values/'+encodeURIComponent(range)+'?valueRenderOption=FORMATTED_VALUE',{
+              headers:{Authorization:'Bearer '+token}
+            });
+            if(!valuesResponse.ok)continue;
+            const values=await valuesResponse.json(),matrix=values.values||[];
+            for(let row=0;row<Math.min(matrix.length,30);row++){
+              const headerMap={};(matrix[row]||[]).forEach((h,i)=>headerMap[norm(h)]=i);
+              if(EXPECTED.every(h=>headerMap[norm(h)]!==undefined)){
+                matched=matrix.slice(row);break;
+              }
+            }
+            if(matched)break;
+          }
+          if(!matched)throw new Error('Header tidak ditemukan pada 30 baris pertama tab Google Sheets mana pun. Pastikan ada kolom UPC, Article, Article Description, Stock, Special Stock. Tab yang diperiksa: '+tabNames.join(', ')+'.');
+          parsed=rowsToProducts(matched);
         }else if(/\.xlsx?$/.test((meta.name||'').toLowerCase())){
           showStatus($('googleDriveStatus'),'info','Mengunduh Excel “'+meta.name+'”…');
           const fileResponse=await fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(fileId)+'?alt=media',{headers:{Authorization:'Bearer '+token}});
