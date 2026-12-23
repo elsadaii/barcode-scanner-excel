@@ -496,7 +496,8 @@ a{color:#68bdff}
       }
     }, true);
     window.addEventListener('error', event => {
-      if (!status.textContent) show('error', 'Halaman Admin mengalami kesalahan saat dimuat. Muat ulang halaman; jika tetap terjadi, kirim tangkapan layar.');
+      const detail = event?.message ? ` (${event.message}${event.filename ? ' — ' + event.filename.split('/').pop() : ''}${event.lineno ? ':' + event.lineno : ''})` : '';
+      show('error', 'Halaman Admin mengalami kesalahan saat dimuat' + detail + '. Kirimkan teks kesalahan ini agar bisa diperbaiki.');
     });
   })();
   </script>
