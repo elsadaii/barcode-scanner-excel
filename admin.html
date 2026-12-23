@@ -443,6 +443,63 @@ a{color:#68bdff}
     </div>
   </main>
 
+  <script>
+  // Login darurat berdiri sendiri: tetap memberi respons meski skrip Admin utama gagal.
+  (() => {
+    const button = document.getElementById('loginBtn');
+    const status = document.getElementById('loginStatus');
+    const emailInput = document.getElementById('loginEmail');
+    const passwordInput = document.getElementById('loginPassword');
+    const show = (kind, message) => {
+      status.className = 'status ' + kind;
+      status.textContent = message;
+    };
+    const login = async () => {
+      const email = (emailInput.value || '').trim();
+      const password = passwordInput.value || '';
+      if (!email || !password) {
+        show('warn', 'Masukkan email dan password akun Admin.');
+        return;
+      }
+      button.disabled = true;
+      show('info', 'Menghubungkan ke layanan login…');
+      try {
+        const cfg = window.BARCODE_SUPABASE_CONFIG || {};
+        if (!cfg.url || !cfg.publishableKey) throw new Error('Konfigurasi Supabase tidak termuat. Muat ulang halaman.');
+        if (!window.supabase?.createClient) throw new Error('Layanan Supabase belum termuat. Periksa koneksi internet lalu muat ulang.');
+        const client = window.supabase.createClient(cfg.url, cfg.publishableKey, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+        });
+        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        if (!data?.user) throw new Error('Login belum menghasilkan sesi. Silakan coba kembali.');
+        if (String(data.user.email || '').toLowerCase() !== String(cfg.adminEmail || '').toLowerCase()) {
+          await client.auth.signOut();
+          throw new Error('Akun ini bukan akun Admin yang diizinkan.');
+        }
+        show('ok', 'Login berhasil. Membuka halaman Admin…');
+        window.location.reload();
+      } catch (error) {
+        show('error', error?.message || 'Login gagal. Periksa koneksi dan data akun.');
+        button.disabled = false;
+      }
+    };
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      login();
+    }, true);
+    passwordInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        login();
+      }
+    }, true);
+    window.addEventListener('error', event => {
+      if (!status.textContent) show('error', 'Halaman Admin mengalami kesalahan saat dimuat. Muat ulang halaman; jika tetap terjadi, kirim tangkapan layar.');
+    });
+  })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script>
