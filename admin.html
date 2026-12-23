@@ -802,8 +802,10 @@ a{color:#68bdff}
           const headers=(matrix[row]||[]).map(clean),map={};
           headers.forEach((h,i)=>map[norm(h)]=i);
           if(!EXPECTED.every(h=>map[norm(h)]!==undefined))continue;
-          const candidate=rowsToProducts(matrix.slice(row));
-          if(candidate.data.length)return candidate;
+          const candidateRows=matrix.slice(row+1);
+          const hasData=candidateRows.some(line=>EXPECTED.some(h=>clean(line?.[map[norm(h)]])!==''));
+          if(!hasData)continue;
+          return rowsToProducts(matrix.slice(row));
         }
       }
       throw new Error('Tidak menemukan sheet dengan lima kolom wajib dan data terisi. Sheet diperiksa: '+checked.join(', ')+'. Pastikan data berada di bawah header UPC, Article, Article Description, Stock, Special Stock.');
