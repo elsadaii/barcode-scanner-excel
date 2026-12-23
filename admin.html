@@ -456,6 +456,21 @@ a{color:#68bdff}
     const cfg = window.BARCODE_SUPABASE_CONFIG || {};
     let supabase = null, currentUser = null, isAdmin = false, activeImportId = null, products = [], metadata = null, latestImportId = null; let statusChannel=null,statusRefreshTimer=null,statusRefreshRunning=false;
     let stream = null, detector = null, scanFrame = null, scanning = false, scanBusy = false, lastRead = '', lastReadAt = 0, zxingReader = null, legacyData = null;
+    // Pasang handler login sedini mungkin agar tetap responsif meski modul Admin lain gagal diinisialisasi.
+    async function signIn(){
+      const email=$('loginEmail').value.trim(),password=$('loginPassword').value;
+      if(!email||!password){showStatus($('loginStatus'),'warn','Masukkan email dan password akun aplikasi.');return;}
+      $('loginBtn').disabled=true;showStatus($('loginStatus'),'info','Sedang masuk…');
+      try{
+        if(!supabase)throw new Error('Koneksi Supabase belum siap. Muat ulang halaman dan periksa koneksi internet.');
+        const {error}=await supabase.auth.signInWithPassword({email,password});
+        if(error)throw error;
+        clearStatus($('loginStatus'));
+      }catch(e){showStatus($('loginStatus'),'error',e.message||'Login gagal. Periksa email dan password.');}
+      finally{$('loginBtn').disabled=false;}
+    }
+    $('loginBtn').addEventListener('click',signIn);
+    $('loginPassword').addEventListener('keydown',e=>{if(e.key==='Enter')signIn();});
     const clean = v => v == null ? '' : String(v).trim();
     const norm = v => clean(v).toLocaleUpperCase('en-US');
     const PIN_HASH_KEY='barcode_db_pin_hash_v2',PIN_TRIES_KEY='barcode_db_pin_tries_v2',PIN_LOCK_KEY='barcode_db_pin_lock_until_v2';
@@ -651,16 +666,6 @@ a{color:#68bdff}
       await refreshBackupList();
       await detectLegacyData();
     }
-    async function signIn(){
-      const email=$('loginEmail').value.trim(),password=$('loginPassword').value;
-      if(!email||!password){showStatus($('loginStatus'),'warn','Masukkan email dan password akun aplikasi.');return;}
-      $('loginBtn').disabled=true;showStatus($('loginStatus'),'info','Sedang masuk…');
-      try{const {error}=await supabase.auth.signInWithPassword({email,password});if(error)throw error;clearStatus($('loginStatus'));}
-      catch(e){showStatus($('loginStatus'),'error',e.message||'Login gagal. Periksa email dan password.');}
-      finally{$('loginBtn').disabled=false;}
-    }
-    $('loginBtn').addEventListener('click',signIn);
-    $('loginPassword').addEventListener('keydown',e=>{if(e.key==='Enter')signIn();});
     $('logoutBtn').addEventListener('click',async()=>{clearAdminIdleTimer();try{localStorage.removeItem(ADMIN_ACTIVITY_KEY);}catch(e){}stopCamera();$('logoutBtn').disabled=true;const {error}=await supabase.auth.signOut();if(error){$('logoutBtn').disabled=false;showStatus($('cameraStatus'),'error','Gagal keluar: '+error.message);return;}window.location.replace(scannerReturnUrl('admin-logout'));});
 
     async function refreshCatalog(quiet=false){
