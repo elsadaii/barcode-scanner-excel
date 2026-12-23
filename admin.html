@@ -1117,11 +1117,16 @@ a{color:#68bdff}
         const rowIndex=Number(original.row_number);
         if(!sheetTitle||!Number.isInteger(rowIndex)||rowIndex<2)throw new Error('Nomor baris Google Sheets tidak valid. Sinkronkan ulang katalog.');
         const quote="'"+sheetTitle.replace(/'/g,"''")+"'";
+        const headerResponse=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(fileId)+'/values/'+encodeURIComponent(quote+'!1:1'),{headers:{Authorization:'Bearer '+token}});
+        if(!headerResponse.ok)throw new Error('Tidak dapat membaca header Google Sheets.');
+        const headerValues=(await headerResponse.json()).values?.[0]||[];
+        const headerMap={};headerValues.forEach((h,i)=>headerMap[norm(h)]=i);
+        const missing=EXPECTED.filter(h=>headerMap[norm(h)]===undefined);
+        if(missing.length)throw new Error('Kolom Google Sheets tidak lengkap: '+missing.join(', ')+'.');
         const colLetter=n=>{let out='';for(n++;n;n=Math.floor((n-1)/26))out=String.fromCharCode(65+(n-1)%26)+out;return out;};
         const data=EXPECTED.map(h=>{
           const key=h==='Article Description'?'article_description':h.toLowerCase().replace(/ /g,'_');
-          const colIndex=EXPECTED.indexOf(h);
-          return {range:quote+'!'+colLetter(colIndex)+rowIndex,values:[[String(values[key]??'')]]};
+          return {range:quote+'!'+colLetter(headerMap[norm(h)])+rowIndex,values:[[String(values[key]??'')]]};
         });
         const write=await fetch('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(fileId)+'/values:batchUpdate',{
           method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
