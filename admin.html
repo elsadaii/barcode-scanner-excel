@@ -781,10 +781,32 @@ a{color:#68bdff}
       if(!data.length)throw new Error('Header ditemukan, tetapi tidak ada baris data yang terisi.');return {data,headers};
     }
     async function readExcelFile(file){
-      const ext=(file.name.split('.').pop()||'').toLowerCase();let matrix;
-      if(ext==='csv')matrix=parseCSV(await file.text());
-      else{if(!window.XLSX)throw new Error('Pembaca Excel belum dimuat. Periksa internet, muat ulang halaman, lalu coba lagi.');const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});const sheet=wb.Sheets[wb.SheetNames[0]];if(!sheet)throw new Error('Sheet pertama tidak ditemukan.');matrix=XLSX.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''});}
-      return rowsToProducts(matrix);
+      const ext=(file.name.split('.').pop()||'').toLowerCase();
+      if(ext==='csv')return rowsToProducts(parseCSV(await file.text()));
+      if(!window.XLSX)throw new Error('Pembaca Excel belum dimuat. Periksa internet, muat ulang halaman, lalu coba lagi.');
+      const book=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:false});
+      if(!book.SheetNames?.length)throw new Error('Workbook tidak memiliki sheet.');
+      // Workbook VELTRIX dapat diawali sheet panduan atau sheet formula kosong.
+      // Prioritaskan UPDATE, lalu cari header yang cocok pada semua sheet.
+      const preferred=['UPDATE','SHEET2','DATA','MASTER_AWAL','SHEET1'];
+      const ordered=[...book.SheetNames].sort((a,b)=>{
+        const rank=n=>{const i=preferred.indexOf(String(n).trim().toUpperCase());return i<0?preferred.length:i;};
+        return rank(a)-rank(b);
+      });
+      const checked=[];
+      for(const name of ordered){
+        const sheet=book.Sheets[name];if(!sheet)continue;
+        const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,raw:false,defval:''});
+        checked.push(name);
+        for(let row=0;row<Math.min(matrix.length,30);row++){
+          const headers=(matrix[row]||[]).map(clean),map={};
+          headers.forEach((h,i)=>map[norm(h)]=i);
+          if(!EXPECTED.every(h=>map[norm(h)]!==undefined))continue;
+          const candidate=rowsToProducts(matrix.slice(row));
+          if(candidate.data.length)return candidate;
+        }
+      }
+      throw new Error('Tidak menemukan sheet dengan lima kolom wajib dan data terisi. Sheet diperiksa: '+checked.join(', ')+'. Pastikan data berada di bawah header UPC, Article, Article Description, Stock, Special Stock.');
     }
     function setProgress(done,total){$('uploadProgress').hidden=false;$('uploadProgressBar').style.width=(total?Math.round(done/total*100):0)+'%';}
     const BACKUP_PREFIX='BACKUP - ';
